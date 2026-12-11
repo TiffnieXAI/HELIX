@@ -66,26 +66,36 @@ export function register(monaco: typeof Monaco, getTables: () => string[]) {
       { open: '"', close: '"' },
     ],
   });
+  // Monaco paints its own surfaces, so resolve the same palette the notebook uses.
+  const palette = getComputedStyle(document.documentElement);
+  const color = (name: string) => palette.getPropertyValue(name).trim();
+  const token = (name: string) => color(name).slice(1);
   monaco.editor.defineTheme("helix-dark", {
     base: "vs-dark",
     inherit: true,
     rules: [
-      { token: "keyword", foreground: "00D9E8" },
-      { token: "identifier", foreground: "F2F8F9" },
-      { token: "string", foreground: "34D399" },
-      { token: "number", foreground: "FBBF24" },
-      { token: "comment", foreground: "8CA5AE" },
-      { token: "invalid", foreground: "F87171" },
+      { token: "keyword", foreground: token("--teal-text") },
+      { token: "identifier", foreground: token("--syntax-ink") },
+      { token: "string", foreground: token("--syntax-string") },
+      { token: "number", foreground: token("--syntax-number") },
+      { token: "comment", foreground: token("--label-2") },
+      { token: "invalid", foreground: token("--alert-text") },
     ],
     colors: {
-      "editor.background": "#0D171D",
-      "editor.foreground": "#F2F8F9",
-      "editorLineNumber.foreground": "#526F79",
-      "editorLineNumber.activeForeground": "#35E8D0",
-      "editor.selectionBackground": "#164C54",
-      "editorCursor.foreground": "#00D9E8",
-      "editor.lineHighlightBackground": "#10232A",
-      "editorIndentGuide.background1": "#1A333D",
+      "editor.background": color("--bg-code"),
+      "editor.foreground": color("--syntax-ink"),
+      "editorLineNumber.foreground": "#858F9D",
+      "editorLineNumber.activeForeground": color("--label-1"),
+      "editorCursor.foreground": color("--teal"),
+      "editor.selectionBackground": "#20514F",
+      "editor.inactiveSelectionBackground": "#203338",
+      "editor.lineHighlightBackground": color("--bg-card"),
+      "editorIndentGuide.background1": "#242A32",
+      "editorWidget.background": color("--surface-raised"),
+      "editorSuggestWidget.selectedBackground": "#25343A",
+      "focusBorder": color("--teal"),
+      "editorError.foreground": color("--alert-text"),
+      "editorWarning.foreground": color("--syntax-string"),
     },
   });
   return monaco.languages.registerCompletionItemProvider("helix", {

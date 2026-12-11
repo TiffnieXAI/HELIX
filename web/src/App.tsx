@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import Editor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api";
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 import {
-  Dna,
+  PanelLeft,
+  PanelLeftClose,
   FileCode2,
   FolderOpen,
   Save,
   Play,
   Activity,
   Settings2,
-  ChevronDown,
   ChevronRight,
-  Files,
   BookOpen,
   PanelRightClose,
   PanelRightOpen,
@@ -25,6 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 import { presets } from "./presets";
+import helixWordmark from "./assets/helix-wordmark.png";
 import { EngineClient } from "./services/engine";
 import {
   loadWorkspace,
@@ -36,6 +36,7 @@ import { byteOffsetToPosition } from "./services/positions";
 import { register } from "./editor/language";
 import type {
   Analysis,
+  Condition,
   Dataset,
   Diagnostic,
   Evaluation,
@@ -55,6 +56,16 @@ const tabs = [
   "Grammar",
 ] as const;
 type Tab = (typeof tabs)[number];
+
+function showKeyboardPress(event: MouseEvent<HTMLDivElement>) {
+  // Enter can activate a button without painting a held :active frame.
+  if (event.detail !== 0 || !(event.target instanceof Element)) return;
+  const button = event.target.closest("button:enabled");
+  if (!button || button.closest(".monaco-editor")) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  button.animate([{ scale: "0.97" }, { scale: "1" }], { duration: 120, easing: "ease-out" });
+}
+
 export default function App() {
   const [workspace, setWorkspace] = useState(initial.workspace),
     [storageWarning, setStorageWarning] = useState(initial.warning ?? "");
@@ -70,9 +81,11 @@ export default function App() {
     [tokenSearch, setTokenSearch] = useState(""),
     [logs, setLogs] = useState<string[]>([]),
     [draftErrors, setDraftErrors] = useState<Record<string, string>>({}),
+    [dataEditorVersion, setDataEditorVersion] = useState(0),
     [evalRevision, setEvalRevision] = useState(-1),
     [ready, setReady] = useState(false);
   const [dataFocus,setDataFocus]=useState<{tableName:string;rowIndex:number;columnName:string}>();
+  const explorerToggle = useRef<HTMLButtonElement>(null);
   const engine = useRef<EngineClient | null>(null),
     editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null),
     completion = useRef<monaco.IDisposable | null>(null),
@@ -92,7 +105,7 @@ export default function App() {
       : []),
   ];
   const dirty = workspace.source !== baseline.current,
-    stale = evaluation !== null && evalRevision !== revision.current;
+    stale = evaluation !== null && (evalRevision !== revision.current || errors.length > 0);
   function log(message: string) {
     setLogs((old) =>
       [`${new Date().toLocaleTimeString()}  ${message}`, ...old].slice(0, 100),
@@ -258,6 +271,15 @@ export default function App() {
     editor.current?.revealPositionInCenter(position);
     editor.current?.focus();
   }
+  function revealCondition(condition: Condition) {
+    if (stale || !editor.current) return;
+    const start = byteOffsetToPosition(workspace.source, condition.startOffset);
+    const end = byteOffsetToPosition(workspace.source, condition.endOffset);
+    const selection = new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column);
+    editor.current.setSelection(selection);
+    editor.current.revealRangeInCenterIfOutsideViewport(selection);
+    editor.current.focus();
+  }
   function replaceFile(
     source: string,
     filename: string,
@@ -275,36 +297,35 @@ export default function App() {
     }));
     setAnalysis(null);
     setEvaluation(null);
-    setDraftErrors({});
-    if(window.innerWidth<=900)setShowSidebar(false);
+    resetDataEditor();
+    if (window.innerWidth <= 900) closeLibrary();
     setTab("Problems");
     log(`Opened ${filename}`);
   }
+  function resetDataEditor() {
+    setDraftErrors({});
+    setDataEditorVersion(version => version + 1);
+    setDataFocus(undefined);
+  }
+  function closeLibrary() {
+    if (document.activeElement?.closest("#rule-library")) explorerToggle.current?.focus();
+    setShowSidebar(false);
+  }
   const errorCount = diagnostics.filter((d) => d.severity === "error").length;
   return (
-    <div className="studio">
+    <div className="studio" onClickCapture={showKeyboardPress}>
       <header className="app-header">
-        <button
-          className="brand"
-          aria-label="Toggle explorer"
-          onClick={() => setShowSidebar(!showSidebar)}
-        >
-          <Dna size={28} />
-          <span>
-            <b>HELIX</b> Studio
-          </span>
-          <span className="version">1.0</span>
-        </button>
-        <div className="header-file">
-          <FileCode2 size={14} />
-          {workspace.filename}
-          {dirty && (
-            <span title="Unsaved source changes" className="dirty-dot" />
-          )}
+        <div className="brand">
+          <img src={helixWordmark} alt="HELIX" />
+          <span className="studio-name">Studio</span>
         </div>
+        <button ref={explorerToggle} className="explorer-toggle" aria-label="Toggle explorer" title="Toggle rule library"
+          aria-expanded={showSidebar} aria-controls="rule-library" onClick={() => setShowSidebar(open => !open)}>
+          <PanelLeft size={17} />
+        </button>
         <nav aria-label="File and engine actions">
           <button
-            title="New file"
+            title="New file" aria-label="New file"
             onClick={() =>
               replaceFile(
                 "rule NewRule:\n    source glucose_data\nend rule\n",
@@ -315,12 +336,13 @@ export default function App() {
             <Plus size={15} />
             <span>New</span>
           </button>
-          <button aria-label="Open" onClick={() => fileInput.current?.click()}>
+          <button aria-label="Open" title="Open file" onClick={() => fileInput.current?.click()}>
             <FolderOpen size={15} />
             <span>Open</span>
           </button>
           <button
             aria-label="Save"
+            title="Save file"
             onClick={() => {
               download(workspace.filename, workspace.source);
               baseline.current = workspace.source;
@@ -333,24 +355,27 @@ export default function App() {
           </button>
           <span className="toolbar-divider" />
           <button
-            className="primary"
+            className="analyze"
+            title="Analyze rule"
             disabled={!ready}
-            onClick={() => void analyze()}
+            onClick={() => { setTab("Problems"); void analyze(); }}
           >
             <Activity size={15} />
             Analyze
           </button>
           <button
-            className="evaluate"
+            className="primary evaluate"
+            aria-label="Run simulation"
             disabled={!ready || !!errors.length}
             title={errors[0] ?? "Evaluate rules using the table snapshot"}
             onClick={() => void evaluate()}
           >
             <Play size={14} fill="currentColor" />
-            Evaluate
+            <span className="run-full">Run simulation</span><span className="run-short">Run</span>
           </button>
           <button
             aria-label="Settings"
+            title="Editor settings"
             aria-expanded={settings}
             onClick={() => setSettings(!settings)}
           >
@@ -419,40 +444,25 @@ export default function App() {
       <div
         className={`workspace ${showSidebar ? "" : "sidebar-hidden"} ${showData ? "" : "data-hidden"}`}
       >
-        {showSidebar && (
-          <aside className="sidebar">
+        <div className="library-slot" id="rule-library" inert={!showSidebar}>
+          <aside className="sidebar" aria-label="Rule library">
             <div className="section-heading">
               <div>
-                <Files size={15} />
-                <strong>Explorer</strong>
+                <strong>Rule library</strong>
               </div>
               <button
                 className="icon-button"
                 aria-label="Collapse explorer"
-                onClick={() => setShowSidebar(false)}
+                onClick={closeLibrary}
               >
-                <ChevronDown size={14} />
+                <PanelLeftClose size={15} />
               </button>
             </div>
-            <div className="explorer-title">
-              <ChevronDown size={12} />
-              Current file
-            </div>
-            <button
-              className="file-item"
-              onClick={() => editor.current?.focus()}
-            >
-              <FileCode2 size={15} />
-              {workspace.filename}
-            </button>
-            <div className="explorer-title">
-              <ChevronDown size={12} />
-              Example programs
-            </div>
             <div className="examples">
-              {presets.map((preset, i) => (
+              {presets.map(preset => (
                 <button
                   key={preset.name}
+                  aria-current={workspace.filename === preset.filename ? "true" : undefined}
                   className={
                     workspace.filename === preset.filename ? "selected" : ""
                   }
@@ -460,29 +470,14 @@ export default function App() {
                     replaceFile(preset.source, preset.filename, preset.dataset)
                   }
                 >
-                  <span className="example-number">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
                   <span>
                     <strong>{preset.name}</strong>
                     <small>{preset.description}</small>
                   </span>
-                  <ChevronRight size={12} />
                 </button>
               ))}
             </div>
             <div className="sidebar-bottom">
-              <div className="quick-stats">
-                <span>
-                  Tokens<strong>{analysis?.tokenCount ?? "—"}</strong>
-                </span>
-                <span>
-                  Problems
-                  <strong className={errorCount ? "error-text" : ""}>
-                    {errorCount}
-                  </strong>
-                </span>
-              </div>
               <button
                 className="reference-button"
                 onClick={() => setTab("Grammar")}
@@ -491,29 +486,23 @@ export default function App() {
                 Language reference
                 <ChevronRight size={13} />
               </button>
-              <div className="engine-note">
-                <Zap size={14} />
-                <span>
-                  One language. One engine.
-                  <small>ISO C11 compiled to WebAssembly</small>
-                </span>
-              </div>
             </div>
           </aside>
-        )}
-        <main className="editor-column">
+        </div>
+        <main className="editor-column" aria-label="Rule editor">
           <div className="editor-tabs">
-            <div className="active-file">
-              <FileCode2 size={14} />
-              {workspace.filename}
-              {dirty && <span className="dirty-dot" />}
-            </div>
-            <span className="editor-path">examples / {workspace.filename}</span>
+            <button className="active-file" title={`Focus rule editor · ${workspace.filename}`} onClick={() => editor.current?.focus()}>
+              <FileCode2 size={14} aria-hidden="true" />
+              <span>{workspace.filename}</span>
+              {dirty && <span className="dirty-dot" aria-label="Unsaved changes" title="Unsaved changes" />}
+            </button>
             <button
               aria-label={
                 showData ? "Hide Data Playground" : "Show Data Playground"
               }
-              onClick={() => setShowData(!showData)}
+              aria-controls="data-panel"
+              aria-expanded={showData}
+              onClick={() => setShowData(open => !open)}
             >
               {showData ? (
                 <PanelRightClose size={16} />
@@ -521,12 +510,6 @@ export default function App() {
                 <PanelRightOpen size={16} />
               )}
             </button>
-          </div>
-          <div className="editor-breadcrumb">
-            HELIX <ChevronRight size={11} />
-            Rules <ChevronRight size={11} />
-            <span>{workspace.filename.replace(".helix", "")}</span>
-            <span className="language-tag">.helix</span>
           </div>
           <div className="code-editor">
             <Editor
@@ -551,10 +534,11 @@ export default function App() {
               }}
               options={{
                 fontSize: workspace.fontSize,
-                fontFamily: '"JetBrains Mono", "Cascadia Code", monospace',
+                fontFamily: '"SF Mono", "Cascadia Mono", Consolas, monospace',
                 minimap: { enabled: false },
-                padding: { top: 14, bottom: 14 },
+                padding: { top: 20, bottom: 16 },
                 lineNumbersMinChars: 3,
+                lineDecorationsWidth: 14,
                 scrollBeyondLastLine: false,
                 automaticLayout: true,
                 wordWrap: "on",
@@ -566,7 +550,7 @@ export default function App() {
             />
           </div>
           <section
-            className="bottom-panel"
+            className={`bottom-panel${tab === "Problems" && !diagnostics.length ? " quiet-panel" : ""}`}
             aria-label="Analysis and evaluation panels"
           >
             <div className="panel-tabs" role="tablist">
@@ -592,7 +576,7 @@ export default function App() {
                   onClick={() => setTab(t)}
                 >
                   {t}
-                  {t === "Problems" && (
+                  {t === "Problems" && diagnostics.length > 0 && (
                     <span className={`count ${errorCount ? "has-errors" : ""}`}>
                       {diagnostics.length}
                     </span>
@@ -623,18 +607,15 @@ export default function App() {
                     ))}
                   </div>
                 ) : (
-                  <div className="empty-state">
-                    <CheckCircle2 size={23} />
+                  <div className="diagnostic-line">
+                    {analysis?.success
+                      ? <CheckCircle2 size={14} className="diagnostic-success" />
+                      : <FileCode2 size={14} />}
                     <strong>
                       {analysis?.success
                         ? "No problems found"
                         : "Ready for analysis"}
                     </strong>
-                    <p>
-                      {analysis?.success
-                        ? "Your HELIX syntax is valid. Evaluation checks bindings and data."
-                        : "Analyze your program to see C-engine diagnostics."}
-                    </p>
                   </div>
                 ))}
               {tab === "Tokens" && (
@@ -702,7 +683,7 @@ export default function App() {
                   {stale && (
                     <div className="warning-strip">
                       Results are from an earlier source or data snapshot.
-                      Evaluate again.
+                      Run again.
                     </div>
                   )}
                   {evaluation ? (
@@ -713,7 +694,7 @@ export default function App() {
                         </strong>
                         <span>{evaluation.evaluationTime}</span>
                         <span>
-                          {evaluation.success
+                          {stale ? "Previous run" : evaluation.success
                             ? "Evaluation complete"
                             : "Evaluation has errors"}
                         </span>
@@ -732,11 +713,12 @@ export default function App() {
                         <details
                           className="patient-result"
                           key={`${r.ruleId}/${r.patientId}`}
-                          open
                         >
                           <summary>
+                            <ChevronRight size={13} className="result-disclosure" />
                             <span className="patient-id">{r.patientId}</span>
                             <span>{r.ruleName}</span>
+                            {r.actions.some(action => action.kind === "alert") && <span className="summary-alert">Alert</span>}
                             <span className="result-badges">
                               {r.conditions.map((c) => (
                                 <b
@@ -755,15 +737,8 @@ export default function App() {
                             >
                               <button
                                 className="condition-text"
-                                onClick={() =>
-                                  navigate({
-                                    severity: "info",
-                                    category: "condition",
-                                    code: c.conditionId,
-                                    message: c.conditionText,
-                                    startOffset: c.startOffset,
-                                  })
-                                }
+                                disabled={stale}
+                                onClick={() => revealCondition(c)}
                               >
                                 {c.conditionText}
                               </button>
@@ -881,14 +856,23 @@ export default function App() {
             </div>
           </section>
         </main>
-        {showData && (
+        <div className="data-slot" id="data-panel" inert={!showData}>
           <DataPlayground
+            key={dataEditorVersion}
             dataset={workspace.dataset}
             setDataset={setDataset}
+            onImportDataset={dataset => {
+              setDataset(dataset);
+              resetDataEditor();
+            }}
             setDraftError={setDraftError}
-          focusCell={dataFocus}
+            focusCell={dataFocus}
+            evaluation={evaluation}
+            stale={stale}
+            onTrace={revealCondition}
+            hasDraftErrors={Object.keys(draftErrors).length > 0}
           />
-        )}
+        </div>
       </div>
       {errors.length > 0 && (
         <div className="data-validation" role="alert">
@@ -907,16 +891,10 @@ export default function App() {
           />
           {state}
         </span>
-        <span>
-          {errorCount ? <AlertCircle size={12} /> : <CheckCircle2 size={12} />}{" "}
-          {errorCount} errors
-        </span>
         <span className="status-spacer" />
         <span>
           Ln {cursor.lineNumber}, Col {cursor.column}
         </span>
-        <span>UTF-8</span>
-        <span>HELIX DSL</span>
         <span className="engine-status">
           <Zap size={12} />
           {ready ? "C11 / WASM Engine Active" : "Engine unavailable"}

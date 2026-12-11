@@ -1,0 +1,30 @@
+:root {
+  --bg-base: #000000;
+  --bg-card: #111418;
+  --surface-raised: #191e24;
+  --bg-code: #0a0d11;
+  --sep: rgba(255, 255, 255, 0.08);
+  --sep-strong: rgba(255, 255, 255, 0.14);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --label-1: #f5f5f7;
+  --label-2: #9ba3af;
+  --label-3: #6e7785;
+  --teal: #2dd4bf;
+  --teal-hover: #4be3cf;
+  --teal-text: #5eead4;
+  --alert: #ff5a52;
+  --alert-text: #ff827a;
+  --amber: #fbbf24;
+  --syntax-ink: #dbe4ee;
+  --syntax-number: #ff9c7a;
+  --syntax-string: #f6c976;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+  --mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+  color-scheme: dark;
+  font-family: var(--sans);
+  color: var(--label-1);
+  background: var(--bg-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

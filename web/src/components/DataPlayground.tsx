@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2, Upload, Download, Table2, Link2 } from "lucide-react";
-import type { Cell, ColumnType, Dataset, Table } from "../services/types";
+import { Plus, Trash2, Upload, Download, Table2 } from "lucide-react";
+import type { Cell, ColumnType, Condition, Dataset, Evaluation, Table } from "../services/types";
+import ObservationSheet from "./ObservationSheet";
 import {
   convertCell,
   parseCSV,
@@ -78,24 +79,37 @@ function CellEditor({
 export default function DataPlayground({
   dataset,
   setDataset,
+  onImportDataset,
   setDraftError,
   focusCell,
+  evaluation,
+  stale,
+  onTrace,
+  hasDraftErrors,
 }: {
+  evaluation: Evaluation | null;
+  stale: boolean;
+  onTrace: (condition: Condition) => void;
+  hasDraftErrors: boolean;
   focusCell?:{tableName:string;rowIndex:number;columnName:string};
   dataset: Dataset;
   setDataset: (d: Dataset) => void;
+  onImportDataset: (d: Dataset) => void;
   setDraftError: (id: string, error: string) => void;
 }) {
   const [index, setIndex] = useState(0),
     [csv, setCSV] = useState<string[][] | null>(null),
     [csvTypes, setCSVTypes] = useState<ColumnType[]>([]),
     [error, setError] = useState(""),
+    [grid, setGrid] = useState(false),
     [binding, setBinding] = useState("");
   const table = dataset.tables[Math.min(index, dataset.tables.length - 1)];
+  const valueColumn = table?.columns.find(col => col.name === table.defaultValueColumn);
+  const showGrid = grid || !valueColumn;
   useEffect(()=>{
     if(!focusCell)return;
     const at=dataset.tables.findIndex(t=>t.name===focusCell.tableName);if(at<0)return;
-    setIndex(at);const timer=setTimeout(()=>{
+    setIndex(at);setGrid(true);const timer=setTimeout(()=>{
       const label=`${focusCell.tableName} row ${focusCell.rowIndex+1} ${focusCell.columnName}`;
       const input=[...document.querySelectorAll<HTMLInputElement>('.cell input')].find(el=>el.getAttribute('aria-label')===label);
       input?.scrollIntoView({block:'center',inline:'center'});input?.focus();
@@ -106,6 +120,12 @@ export default function DataPlayground({
       ...dataset,
       tables: dataset.tables.map((old) => (old === table ? t : old)),
     });
+  function renderCell(r: number, col: Table["columns"][number]) {
+    const label = `${table.name} row ${r + 1} ${col.name}`;
+    return <CellEditor key={label} value={table.rows[r][col.name] ?? null} type={col.type}
+      label={label} onError={setDraftError}
+      onCommit={value => replace({ ...table, rows: table.rows.map((old, i) => i === r ? { ...old, [col.name]: value } : old) })} />;
+  }
   const addTable = () => {
     let i = dataset.tables.length + 1;
     while (dataset.tables.some((t) => t.name === `table_${i}`)) i++;
@@ -138,8 +158,7 @@ export default function DataPlayground({
           throw Error("Expected a HELIX dataset JSON object");
         const issues = validateDataset(d);
         if (issues.length) throw Error(issues[0]);
-        setDataset(d);
-        setIndex(0);
+        onImportDataset(d);
       } else {
         const rows = parseCSV(text);
         setCSV(rows);
@@ -160,10 +179,8 @@ export default function DataPlayground({
     <aside className="playground" aria-label="Data Playground">
       <div className="section-heading">
         <div>
-          <Table2 size={16} />
-          <strong>Data Playground</strong>
+          <strong>Input data</strong>
         </div>
-        <span className="small-tag">Local data</span>
       </div>
       <div className="data-toolbar">
         <select
@@ -181,43 +198,6 @@ export default function DataPlayground({
           <Plus size={15} />
         </button>
       </div>
-      <div className="table-actions">
-        <label className="button compact">
-          <Upload size={13} />
-          Import CSV / JSON
-          <input
-            hidden
-            type="file"
-            accept=".csv,.json"
-            onChange={(e) => {
-              if (e.target.files?.[0]) void importFile(e.target.files[0]);
-              e.target.value = "";
-            }}
-          />
-        </label>
-        <button
-          className="compact"
-          disabled={!table}
-          onClick={() =>
-            download(`${table.name}.csv`, exportCSV(table), "text/csv")
-          }
-        >
-          <Download size={13} />
-          CSV
-        </button>
-        <button
-          className="compact"
-          onClick={() =>
-            download(
-              "helix-dataset.json",
-              JSON.stringify(dataset, null, 2),
-              "application/json",
-            )
-          }
-        >
-          JSON
-        </button>
-      </div>
       {error && (
         <p className="error-message" role="alert">
           {error}
@@ -225,6 +205,15 @@ export default function DataPlayground({
       )}
       {table ? (
         <>
+          <div className="data-view" role="group" aria-label="Data view">
+            <button aria-pressed={!showGrid} disabled={hasDraftErrors || !valueColumn} onClick={() => setGrid(false)}>Readings</button>
+            <button aria-pressed={showGrid} disabled={hasDraftErrors} onClick={() => setGrid(true)}>Table editor</button>
+            <span className="record-count">
+              {table.rows.length} {table.rows.length === 1 ? "record" : "records"}
+            </span>
+          </div>
+          {!showGrid && valueColumn ? <ObservationSheet table={table} evaluation={evaluation} stale={stale}
+            onTrace={onTrace} valueCell={r => renderCell(r, valueColumn)} /> : <>
           <div className="table-metadata">
             <label>
               Table name
@@ -320,25 +309,12 @@ export default function DataPlayground({
                 </tr>
               </thead>
               <tbody>
-                {table.rows.map((row, r) => (
+                {table.rows.map((_, r) => (
                   <tr key={r}>
                     <td className="row-number">{r + 1}</td>
                     {table.columns.map((col, k) => (
                       <td key={k}>
-                        <CellEditor
-                          value={row[col.name] ?? null}
-                          type={col.type}
-                          label={`${table.name} row ${r + 1} ${col.name}`}
-                          onError={setDraftError}
-                          onCommit={(value) =>
-                            replace({
-                              ...table,
-                              rows: table.rows.map((old, i) =>
-                                i === r ? { ...old, [col.name]: value } : old,
-                              ),
-                            })
-                          }
-                        />
+                        {renderCell(r, col)}
                       </td>
                     ))}
                     <td>
@@ -395,7 +371,6 @@ export default function DataPlayground({
               <Plus size={13} />
               Add column
             </button>
-            <span>{table.rows.length} records</span>
           </div>
           <details className="schema-details">
             <summary>Schema references</summary>
@@ -421,6 +396,7 @@ export default function DataPlayground({
               </label>
             ))}
           </details>
+          </>}
         </>
       ) : (
         <div className="empty-state">
@@ -429,11 +405,48 @@ export default function DataPlayground({
           <button onClick={addTable}>Create a table</button>
         </div>
       )}
-      <div className="bindings">
-        <h3>
-          <Link2 size={14} />
-          Source bindings
-        </h3>
+      <details className="file-fold config-fold">
+        <summary>Import and export</summary>
+        <div className="table-actions">
+          <label className="button compact">
+            <Upload size={13} />
+            Import CSV / JSON
+            <input
+              className="file-picker"
+              type="file"
+              accept=".csv,.json"
+              onChange={(e) => {
+                if (e.target.files?.[0]) void importFile(e.target.files[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <button
+            className="compact"
+            disabled={!table}
+            onClick={() =>
+              download(`${table.name}.csv`, exportCSV(table), "text/csv")
+            }
+          >
+            <Download size={13} />
+            CSV
+          </button>
+          <button
+            className="compact"
+            onClick={() =>
+              download(
+                "helix-dataset.json",
+                JSON.stringify(dataset, null, 2),
+                "application/json",
+              )
+            }
+          >
+            JSON
+          </button>
+        </div>
+      </details>
+      <details className="bindings config-fold">
+        <summary>Source bindings <span>{Object.keys(dataset.Bindings).length}</span></summary>
         <p>
           Map qualified paths to local tables. Direct table names resolve
           automatically.
@@ -525,8 +538,9 @@ export default function DataPlayground({
             <Plus size={14} />
           </button>
         </div>
-      </div>
-      <div className="evaluation-clock">
+      </details>
+      <details className="evaluation-clock config-fold">
+        <summary>Evaluation time <span>{dataset.evaluationTime.split("T")[0]}</span></summary>
         <label>
           Evaluation timestamp
           <input
@@ -546,7 +560,7 @@ export default function DataPlayground({
           Use current time
         </button>
         <p>One fixed timestamp is used for every patient in this run.</p>
-      </div>
+      </details>
       {csv && (
         <div className="modal-backdrop">
           <section
