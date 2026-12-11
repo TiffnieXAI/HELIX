@@ -283,26 +283,59 @@ pre {
 .active-file svg, .dirty-dot { flex: none; }
 .editor-tabs > button { color: var(--text-primary); }
 .editor-tabs > button[aria-controls] { flex: none; }
+.editor-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .code-editor {
   flex: 1;
-  min-height: 160px;
+  min-height: 0;
 }
 .bottom-panel {
+  flex: none;
   height: 36%;
   min-height: 210px;
   max-height: 60%;
-  border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   background: var(--bg-editor);
-  resize: vertical;
   overflow: hidden;
 }
 .bottom-panel.quiet-panel {
   height: auto;
   min-height: 0;
-  flex-shrink: 0;
-  resize: none;
+}
+.panel-splitter {
+  position: relative;
+  flex: 0 0 10px;
+  display: grid;
+  place-items: center;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+.panel-splitter::before {
+  content: "";
+  width: 32px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text-secondary);
+  opacity: .65;
+}
+.panel-splitter:is(:hover, :active, :focus-visible)::before {
+  background: var(--accent-primary);
+  opacity: 1;
+}
+.panel-splitter:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .panel-splitter { flex-basis: 24px; }
 }
 .diagnostic-line {
   display: flex;
@@ -1106,7 +1139,6 @@ input { accent-color: var(--teal); }
   .editor-column, .playground { border: 0; border-radius: 0; }
   .editor-column { height: 720px; min-height: 720px; }
   .editor-column:has(.quiet-panel) { height: clamp(464px, 62svh, 620px); min-height: 464px; }
-  .code-editor { min-height: 225px; }
   .bottom-panel { height: 280px; max-height: none; }
   .playground > .section-heading { border-top: 1px solid var(--sep-strong); }
   .app-header {

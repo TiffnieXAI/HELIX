@@ -42,6 +42,7 @@ import type {
   Evaluation,
 } from "./services/types";
 import DataPlayground from "./components/DataPlayground";
+import EditorSplit from "./components/EditorSplit";
 import grammar from "../../docs/grammar.md?raw";
 (self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
@@ -511,47 +512,46 @@ export default function App() {
               )}
             </button>
           </div>
-          <div className="code-editor">
-            <Editor
-              language="helix"
-              theme="helix-dark"
-              value={workspace.source}
-              beforeMount={(m) => {
-                completion.current?.dispose();
-                completion.current = register(m, () =>
-                  current.current.dataset.tables.map((t) => t.name),
-                );
-              }}
-              onMount={(e) => {
-                editor.current = e;
-                cursorListener.current = e.onDidChangeCursorPosition((event) =>
-                  setCursor(event.position),
-                );
-              }}
-              onChange={(value) => {
-                if (value !== undefined && value !== workspace.source)
-                  sourceChanged(value);
-              }}
-              options={{
-                fontSize: workspace.fontSize,
-                fontFamily: '"SF Mono", "Cascadia Mono", Consolas, monospace',
-                minimap: { enabled: false },
-                padding: { top: 20, bottom: 16 },
-                lineNumbersMinChars: 3,
-                lineDecorationsWidth: 14,
-                scrollBeyondLastLine: false,
-                automaticLayout: true,
-                wordWrap: "on",
-                renderLineHighlight: "line",
-                tabSize: 4,
-                overviewRulerBorder: false,
-              }}
-              loading={<div className="empty-state">Loading editor…</div>}
-            />
-          </div>
-          <section
-            className={`bottom-panel${tab === "Problems" && !diagnostics.length ? " quiet-panel" : ""}`}
-            aria-label="Analysis and evaluation panels"
+          <EditorSplit
+            quiet={tab === "Problems" && !diagnostics.length}
+            editor={
+              <Editor
+                language="helix"
+                theme="helix-dark"
+                value={workspace.source}
+                beforeMount={(m) => {
+                  completion.current?.dispose();
+                  completion.current = register(m, () =>
+                    current.current.dataset.tables.map((t) => t.name),
+                  );
+                }}
+                onMount={(e) => {
+                  editor.current = e;
+                  cursorListener.current = e.onDidChangeCursorPosition((event) =>
+                    setCursor(event.position),
+                  );
+                }}
+                onChange={(value) => {
+                  if (value !== undefined && value !== workspace.source)
+                    sourceChanged(value);
+                }}
+                options={{
+                  fontSize: workspace.fontSize,
+                  fontFamily: '"SF Mono", "Cascadia Mono", Consolas, monospace',
+                  minimap: { enabled: false },
+                  padding: { top: 20, bottom: 16 },
+                  lineNumbersMinChars: 3,
+                  lineDecorationsWidth: 14,
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  wordWrap: "on",
+                  renderLineHighlight: "line",
+                  tabSize: 4,
+                  overviewRulerBorder: false,
+                }}
+                loading={<div className="empty-state">Loading editor…</div>}
+              />
+            }
           >
             <div className="panel-tabs" role="tablist">
               {tabs.map((t) => (
@@ -854,7 +854,7 @@ export default function App() {
                 </div>
               )}
             </div>
-          </section>
+          </EditorSplit>
         </main>
         <div className="data-slot" id="data-panel" inert={!showData}>
           <DataPlayground

@@ -115,6 +115,32 @@ test('keyboard tabs and mobile explorer remain usable',async({page})=>{
  await page.getByRole('button',{name:'Run simulation',exact:true}).click();await expect(page.getByText('2 patient results')).toBeVisible();
 });
 
+test("the analysis panel resizes from its top edge with pointer and keyboard", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Grammar", exact: true }).click();
+  const splitter = page.getByRole("separator", { name: "Resize analysis panel" });
+  const panel = page.getByRole("region", { name: "Analysis and evaluation panels" });
+  const initialHeight = Math.round((await panel.boundingBox())!.height);
+  const edge = (await splitter.boundingBox())!;
+  const x = edge.x + edge.width / 2;
+  const y = edge.y + edge.height / 2;
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 100, { steps: 5 });
+  await expect.poll(async () => (await panel.boundingBox())!.height).toBe(initialHeight + 100);
+  await page.mouse.move(x, y + 40, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await panel.boundingBox())!.height).toBe(initialHeight - 40);
+
+  await page.getByRole("tab", { name: "Output", exact: true }).click();
+  await expect.poll(async () => (await panel.boundingBox())!.height).toBe(initialHeight - 40);
+  await splitter.press("ArrowUp");
+  await expect(splitter).toHaveAttribute("aria-valuenow", String(initialHeight - 16));
+  await splitter.press("ArrowDown");
+  await expect(splitter).toHaveAttribute("aria-valuenow", String(initialHeight - 40));
+});
+
 test("closing the data panel hides its controls and preserves the current edit", async ({ page }) => {
   await page.goto("/");
   const reading = page.getByRole("textbox", { name: "glucose_data row 1 value", exact: true });
